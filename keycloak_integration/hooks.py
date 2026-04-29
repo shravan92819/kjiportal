@@ -253,3 +253,27 @@ require_type_annotated_api_methods = True
 # List of apps whose translatable strings should be excluded from this app's translations.
 # ignore_translatable_strings_from = []
 
+
+doc_events = {
+    # Sync Keycloak User to Keycloak on save
+    "Keycloak User": {
+        "after_insert": "keycloak_integration.utils_sync.sync_single_user",
+        "on_update":    "keycloak_integration.utils_sync.sync_single_user",
+    },
+    # Sync roles when role mapping is saved
+    "Keycloak User Roles": {
+        "after_insert": "keycloak_integration.utils_sync.sync_all_roles",
+        "on_update":    "keycloak_integration.utils_sync.sync_all_roles",
+    },
+    # Assign Frappe roles on Frappe User creation via Keycloak SSO
+    "User": {
+        "after_insert": "keycloak_integration.utils.assign_keycloak_roles_on_creation"
+    }
+}
+
+on_login = "keycloak_integration.utils.assign_keycloak_roles_on_login"
+
+# Fallback — also trigger on session creation (covers SSO logins)
+on_session_creation = "keycloak_integration.utils.assign_keycloak_roles_on_login"
+
+website_route_rules = [{'from_route': '/portal/<path:app_path>', 'to_route': 'portal'}, {'from_route': '/portal/<path:app_path>', 'to_route': 'portal'},]

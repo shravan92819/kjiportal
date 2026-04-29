@@ -1,0 +1,16 @@
+{
+  "name": "keycloak_integration",
+  "version": "1.0.0",
+  "description": "A new app for keycloak integartion",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "postinstall": "cd portal && yarn install",
+    "dev": "cd portal && yarn dev",
+    "build": "cd portal && yarn build"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs"
+}

@@ -1,0 +1,9 @@
+{
+    "doctype": "Page",
+    "module": "Keycloak Integration",
+    "name": "keycloak-onboarding",
+    "page_name": "keycloak-onboarding",
+    "roles": [{"role": "System Manager"}],
+    "standard": "No",
+    "title": "Keycloak User Onboarding"
+}

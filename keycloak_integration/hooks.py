@@ -26,7 +26,7 @@ app_license = "mit"
 
 # include js, css files in header of desk.html
 # app_include_css = "/assets/keycloak_integration/css/keycloak_integration.css"
-# app_include_js = "/assets/keycloak_integration/js/keycloak_integration.js"
+app_include_js = ["/assets/keycloak_integration/js/keycloak_integration.js"]
 
 # include js, css files in header of web template
 # web_include_css = "/assets/keycloak_integration/css/keycloak_integration.css"
@@ -257,7 +257,7 @@ require_type_annotated_api_methods = True
 doc_events = {
     # Sync Keycloak User to Keycloak on save
     "Keycloak User": {
-        "after_insert": "keycloak_integration.utils_sync.sync_single_user",
+        "after_insert": "keycloak_integration.utils_sync.enrich_and_sync",
         "on_update":    "keycloak_integration.utils_sync.sync_single_user",
     },
     # Sync roles when role mapping is saved
@@ -272,6 +272,7 @@ doc_events = {
 }
 
 on_login = "keycloak_integration.utils.assign_keycloak_roles_on_login"
+on_logout = ["keycloak_integration.utils.on_logout"]
 
 # Fallback — also trigger on session creation (covers SSO logins)
 on_session_creation = "keycloak_integration.utils.assign_keycloak_roles_on_login"

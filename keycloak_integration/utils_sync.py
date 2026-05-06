@@ -68,6 +68,7 @@ def create_or_update_keycloak_user(token, doc):
             "company":     [doc.company or ""],
             "user_type":   [doc.user_type or ""],
             "level":       [doc.level or ""],
+            "locations":   [l.strip() for l in (doc.user_location or "").split(",") if l.strip()],
         },
     }
     existing = get_keycloak_user(token, doc.email)
@@ -278,8 +279,75 @@ def sync_all_users():
     return {"status": "success", "results": results}
 
 
+
+
+def enrich_and_sync(doc: object, method: str=None):
+    """Called on after_insert — enriches from CubeHR then syncs to Keycloak."""
+    try:
+        user_code = doc.user_code or doc.name
+        frappe.logger().info(f"ENRICH: Processing {user_code}")
+
+        # Parse locations if stored as comma-separated string in a text field
+        # This handles Data Import where locations come as "Thrissur,Kochi"
+        if hasattr(doc, 'locations_csv') and doc.locations_csv:
+            loc_list = [l.strip() for l in doc.locations_csv.split(',') if l.strip()]
+            doc.locations = []
+            for loc in loc_list:
+                doc.append('locations', {'location': loc})
+            doc.db_update()
+            frappe.db.commit()
+            frappe.logger().info(f"ENRICH: Parsed locations: {loc_list}")
+
+        # Extract numeric emp_code from user_code (KJ03582 -> 3582)
+        # Handle both KJ05004 and 5004 formats
+        if user_code.upper().startswith("KJ"):
+            emp_code = user_code.upper().replace("KJ", "").lstrip("0") or "0"
+        else:
+            emp_code = user_code.lstrip("0") or "0"
+        frappe.logger().info(f"ENRICH: emp_code extracted: {emp_code}")
+
+        cubehr_token = get_cubehr_token()
+        if cubehr_token:
+            emp_data = get_employee_from_cubehr(cubehr_token, emp_code)
+            if emp_data:
+                frappe.logger().info(f"ENRICH: Got data from CubeHR: {emp_data}")
+                frappe.db.set_value("Keycloak User", user_code, {
+                    "full_name":   emp_data.get("name", "").title() or doc.full_name,
+                    "designation": emp_data.get("designation", "") or doc.designation,
+                    "company":     emp_data.get("branchName", "Kalyan Jewellers"),
+                    "status":      map_emp_status(emp_data.get("empStatus", "Active")),
+                })
+                frappe.db.commit()
+                doc.reload()
+                frappe.logger().info(f"ENRICH: Updated {user_code} — {doc.full_name}")
+            else:
+                frappe.logger().warning(f"ENRICH: No CubeHR data for {emp_code}")
+                frappe.logger().warning(f"ENRICH: Deleting {user_code} - not found in CubeHR")
+                frappe.delete_doc("Keycloak User", user_code, ignore_permissions=True)
+                frappe.db.commit()
+                return
+        else:
+            frappe.logger().warning(f"ENRICH: Could not get CubeHR token")
+
+    except Exception as e:
+        frappe.logger().error(f"ENRICH: Error: {str(e)}")
+
+    # Sync to Keycloak with email generation if needed
+    try:
+        doc.reload()
+        if not doc.email:
+            emp_code_num = (doc.user_code or "").upper().replace("KJ", "").lstrip("0") or "0"
+            gen_email = generate_email(doc.full_name or doc.user_code, emp_code_num)
+            frappe.db.set_value("Keycloak User", doc.user_code, "email", gen_email)
+            frappe.db.commit()
+            doc.reload()
+            frappe.logger().info(f"ENRICH: Generated email {gen_email} for {doc.user_code}")
+        sync_single_user(doc=doc, method=method)
+    except Exception as e:
+        frappe.logger().error(f"ENRICH: Sync error: {str(e)}")
+
 @frappe.whitelist()
-def sync_single_user(doc=None, method=None, user_name=None):
+def sync_single_user(doc: object=None, method: str=None, user_name: str=None):
     """Sync a single Keycloak User + roles. Works as hook and API."""
     token = get_admin_token()
     if not token:
@@ -308,7 +376,7 @@ def sync_single_user(doc=None, method=None, user_name=None):
 
 
 @frappe.whitelist()
-def sync_all_roles(doc=None, method=None):
+def sync_all_roles(doc: object=None, method: str=None):
     """Re-sync only roles for all users."""
     frappe.logger().info("KC SYNC: Starting role-only sync...")
     token = get_admin_token()
@@ -331,4 +399,156 @@ def sync_all_roles(doc=None, method=None):
         frappe.logger().info(f"KC SYNC: Roles synced for {u.email} — {role_result}")
 
     frappe.logger().info(f"KC SYNC: Role sync done — {results}")
+    return {"status": "success", "results": results}
+
+
+
+
+
+# ── CUBEHR INTEGRATION ─────────────────────────────────────────
+
+CUBEHR_URL      = "https://cubehr.kalyanjewellers.company/api/cubehr"
+CUBEHR_USERNAME = "kjidentityportal"
+CUBEHR_PASSWORD = "123@User"
+
+
+def get_cubehr_token():
+    """Get JWT token from CubeHR API using curl subprocess."""
+    import subprocess
+    import json
+    try:
+        result = subprocess.run([
+            "curl", "-s",
+            "-X", "POST",
+            f"{CUBEHR_URL}/ExternalIntegrationDatim/Token",
+            "-H", "Content-Type: application/json",
+            "-d", json.dumps({"data": {"username": CUBEHR_USERNAME, "password": CUBEHR_PASSWORD}})
+        ], capture_output=True, text=True, timeout=15)
+        frappe.logger().info(f"CUBEHR: Token response: {result.stdout[:200]}")
+        data = json.loads(result.stdout)
+        if "token" not in data:
+            frappe.logger().error(f"CUBEHR: No token in response: {data}")
+            return None
+        return data["token"]
+    except Exception as e:
+        frappe.logger().error(f"CUBEHR: Token error: {str(e)}")
+        return None
+
+
+def get_employee_from_cubehr(token, emp_code):
+    """Get employee details from CubeHR by EmpCode using curl subprocess."""
+    import subprocess
+    import json
+    try:
+        result = subprocess.run([
+            "curl", "-s",
+            "-X", "GET",
+            f"{CUBEHR_URL}/ExternalIntegrationKjIdentityRole/EmployeeInfoById?EmpCode={emp_code}",
+            "-H", f"Authorization: Bearer {token}"
+        ], capture_output=True, text=True, timeout=15)
+        frappe.logger().info(f"CUBEHR: Employee {emp_code} response: {result.stdout[:200]}")
+        data = json.loads(result.stdout)
+        if data.get("statusCode") == 200 and data.get("data"):
+            return data["data"][0]
+        frappe.logger().error(f"CUBEHR: Employee {emp_code} not found: {data}")
+        return None
+    except Exception as e:
+        frappe.logger().error(f"CUBEHR: Error fetching employee {emp_code}: {str(e)}")
+        return None
+
+
+def generate_email(full_name, emp_code):
+    try:
+        parts = full_name.strip().lower().split()
+        if len(parts) >= 2:
+            return f"{parts[0]}.{parts[-1]}@kalyanjewellers.net"
+        return f"{parts[0]}@kalyanjewellers.net"
+    except Exception:
+        return f"emp{emp_code}@kalyanjewellers.net"
+
+
+def map_emp_status(emp_status):
+    if emp_status and emp_status.lower() == "active":
+        return "Active"
+    return "Inactive"
+
+
+@frappe.whitelist()
+def sync_from_cubehr(emp_codes_json: str):
+    """Sync employees from CubeHR to Keycloak."""
+    import json
+    frappe.logger().info("CUBEHR SYNC: Starting...")
+    try:
+        emp_list = json.loads(emp_codes_json)
+    except Exception as e:
+        return {"status": "error", "message": f"Invalid JSON: {str(e)}"}
+
+    cubehr_token = get_cubehr_token()
+    if not cubehr_token:
+        return {"status": "error", "message": "Could not get CubeHR token"}
+
+    kc_token = get_admin_token()
+    if not kc_token:
+        return {"status": "error", "message": "Could not get Keycloak admin token"}
+
+    results = {"created": 0, "updated": 0, "failed": 0, "skipped": 0}
+
+    for emp in emp_list:
+        emp_code = str(emp.get("emp_code", "")).strip()
+        if not emp_code:
+            results["skipped"] += 1
+            continue
+
+        emp_data = get_employee_from_cubehr(cubehr_token, emp_code)
+        if not emp_data:
+            results["failed"] += 1
+            continue
+
+        user_code   = emp_code
+        full_name   = emp_data.get("name", "").title()
+        designation = emp_data.get("designation", "")
+        company     = emp_data.get("branchName", "Kalyan Jewellers")
+        status      = map_emp_status(emp_data.get("empStatus", "Active"))
+        email       = emp.get("email") or generate_email(full_name, emp_code)
+        user_type   = emp.get("user_type") or "Gold"
+        level       = emp.get("level") or "Entry"
+
+        frappe.logger().info(f"CUBEHR SYNC: Processing {user_code} - {full_name} - {email}")
+
+        existing = frappe.db.exists("Keycloak User", user_code)
+        if existing:
+            doc = frappe.get_doc("Keycloak User", user_code)
+            doc.full_name   = full_name
+            doc.designation = designation
+            doc.company     = company
+            doc.status      = status
+            if emp.get("email"):     doc.email     = email
+            if emp.get("user_type"): doc.user_type = user_type
+            if emp.get("level"):     doc.level     = level
+            doc.save(ignore_permissions=True)
+            frappe.db.commit()
+            results["updated"] += 1
+        else:
+            doc = frappe.new_doc("Keycloak User")
+            doc.user_code   = user_code
+            doc.full_name   = full_name
+            doc.email       = email
+            doc.designation = designation
+            doc.company     = company
+            doc.user_type   = user_type
+            doc.level       = level
+            doc.status      = status
+            doc.insert(ignore_permissions=True)
+            frappe.db.commit()
+            results["created"] += 1
+
+        kc_doc = frappe.get_doc("Keycloak User", user_code)
+        user_id, action = create_or_update_keycloak_user(kc_token, kc_doc)
+        if user_id:
+            mark_synced(user_code, synced=True)
+            frappe.logger().info(f"CUBEHR SYNC: Keycloak {action} for {user_code}")
+        else:
+            mark_synced(user_code, synced=False)
+
+    frappe.logger().info(f"CUBEHR SYNC: Done — {results}")
     return {"status": "success", "results": results}

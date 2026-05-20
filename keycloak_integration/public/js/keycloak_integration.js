@@ -1,5 +1,4 @@
-
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener('DOMContentLoaded', () => {
     const onFrappeApplication = () => {
         if (window.frappe && window.frappe.app) {
             frappe.app.logout = function() {
@@ -13,6 +12,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     }
                 });
             };
+            console.log("KJ: logout override installed");
         } else {
             setTimeout(onFrappeApplication, 100);
         }

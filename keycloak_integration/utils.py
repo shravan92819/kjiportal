@@ -245,6 +245,55 @@ def check_hr_status_on_login(email):
         frappe.logger().error(f'HR CHECK: Error for {email}: {str(e)}')
 
 
+
+def validate_user_location(email):
+    """Validate if user company matches allowed locations."""
+    try:
+        user_code = frappe.db.get_value("Keycloak User", {"email": email}, "user_code")
+        if not user_code:
+            return
+        kc_user = frappe.db.get_value("Keycloak User", user_code,
+            ["company", "user_location", "status"], as_dict=True)
+        if not kc_user or not kc_user.user_location or not kc_user.company:
+            return
+        LOCATION_ALIASES = {
+            "TRISSUR": "THRISSUR",
+            "TRICHUR": "THRISSUR",
+            "COCHIN": "KOCHI",
+            "TRIVANDRUM": "THIRUVANANTHAPURAM",
+            "CALICUT": "KOZHIKODE",
+            "BOMBAY": "MUMBAI",
+            "MADRAS": "CHENNAI",
+        }
+        company_upper = kc_user.company.strip().upper()
+        company_normalized = LOCATION_ALIASES.get(company_upper, company_upper)
+        locations = [l.strip().upper() for l in kc_user.user_location.split(",") if l.strip()]
+        locations_normalized = [LOCATION_ALIASES.get(l, l) for l in locations]
+        frappe.logger().info(f"LOCATION VALIDATE: {user_code} company={company_normalized} locations={locations_normalized}")
+        if company_normalized not in locations_normalized:
+            frappe.logger().warning(f"LOCATION VALIDATE: {user_code} BLOCKED")
+            # Delete session to force logout
+            if hasattr(frappe.local, "session") and frappe.local.session:
+                sid = frappe.local.session.get("sid")
+                if sid:
+                    frappe.db.sql("DELETE FROM `tabSessions` WHERE sid=%s", sid)
+                    frappe.db.commit()
+            # Clear session cookies
+            frappe.local.cookie_manager.delete_cookie("sid")
+            frappe.local.cookie_manager.delete_cookie("user_id")
+            frappe.local.cookie_manager.delete_cookie("full_name")
+            frappe.local.cookie_manager.delete_cookie("system_user")
+            # Redirect to login with error
+            import urllib.parse
+            error = urllib.parse.quote("No location permission. Please contact HR.")
+            frappe.local.response["type"] = "redirect"
+            frappe.local.response["location"] = f"/login?error={error}"
+        else:
+            frappe.logger().info(f"LOCATION VALIDATE: {user_code} PASSED")
+    except Exception as e:
+        frappe.logger().error(f"LOCATION VALIDATE: Error for {email}: {str(e)}")
+
+
 def sync_location_roles(email, doc):
     """
     Creates and assigns combined role:location roles in Frappe.
@@ -310,6 +359,64 @@ def sync_location_roles(email, doc):
     except Exception as e:
         frappe.logger().error(f"LOCATION ROLES: Error for {email}: {str(e)}")
 
+
+def on_session_creation_handler():
+    """
+    Called on every new session creation (SSO login).
+    Handles role sync and location validation.
+    """
+    try:
+        user = frappe.session.user
+        if not user or user == "Guest":
+            return
+
+        frappe.logger().info(f"SESSION CREATION: {user}")
+
+        # Check HR status
+        check_hr_status_on_login(user)
+
+        # Sync roles
+        frappe_user = frappe.get_doc("User", user)
+        _sync_roles(user, frappe_user)
+        sync_location_roles(user, frappe_user)
+
+        # Validate location AFTER session is created
+        user_code = frappe.db.get_value("Keycloak User", {"email": user}, "user_code")
+        if not user_code:
+            return
+
+        kc_user = frappe.db.get_value("Keycloak User", user_code,
+            ["company", "user_location"], as_dict=True)
+
+        if not kc_user or not kc_user.user_location or not kc_user.company:
+            return
+
+        LOCATION_ALIASES = {
+            "TRISSUR": "THRISSUR",
+            "TRICHUR": "THRISSUR",
+            "COCHIN": "KOCHI",
+            "TRIVANDRUM": "THIRUVANANTHAPURAM",
+            "CALICUT": "KOZHIKODE",
+            "BOMBAY": "MUMBAI",
+            "MADRAS": "CHENNAI",
+        }
+
+        company_upper = kc_user.company.strip().upper()
+        company_normalized = LOCATION_ALIASES.get(company_upper, company_upper)
+        locations = [l.strip().upper() for l in kc_user.user_location.split(",") if l.strip()]
+        locations_normalized = [LOCATION_ALIASES.get(l, l) for l in locations]
+
+        if company_normalized not in locations_normalized:
+            frappe.logger().warning(f"SESSION CREATION: {user_code} location blocked - {company_normalized} not in {locations_normalized}")
+            # Set cache flag for redirect_post_login to pick up
+            frappe.cache.set_value(f"location_denied_{user_code}", True, expires_in_sec=60)
+            frappe.logger().info(f"SESSION CREATION: Cache flag set for {user_code}")
+        else:
+            frappe.logger().info(f"SESSION CREATION: {user_code} location validated OK")
+
+    except Exception as e:
+        frappe.logger().error(f"SESSION CREATION: Error: {str(e)}")
+
 def assign_keycloak_roles_on_login():
     try:
         user = frappe.session.user
@@ -318,9 +425,13 @@ def assign_keycloak_roles_on_login():
         frappe.logger().info(f"DEBUG: on_login fired for: {user}")
         # HR handshake - check employment status on every login
         check_hr_status_on_login(user)
+        # Validate user location
+        # validate_user_location handled in on_session_creation
         frappe_user = frappe.get_doc("User", user)
         _sync_roles(user, frappe_user)
         sync_location_roles(user, frappe_user)
+    except frappe.AuthenticationError:
+        raise
     except Exception as e:
         frappe.logger().error(f"DEBUG: on_login failed: {str(e)}")
 
@@ -449,13 +560,310 @@ def on_logout():
 
 
 @frappe.whitelist()
+@frappe.whitelist()
 def custom_logout():
     frappe.local.login_manager.logout()
     return {
-        "redirect_url": (
-            "http://10.150.48.12:8080/realms/kalyan/protocol/openid-connect/logout"
-            "?client_id=frappe-client"
-            "&post_logout_redirect_uri=" + 
-            "https://10.150.48.12:5173/applications?no_access=1"
-        )
+        "redirect_url": "https://10.150.48.12:5173/applications?no_access=1"
     }
+
+
+@frappe.whitelist()
+def get_keycloak_users(search=None, status=None, user_type=None):
+    """
+    API to list Keycloak Users with their details.
+    Used by React portal team.
+    
+    URL: /api/method/keycloak_integration.utils.get_keycloak_users
+    Params:
+        search: search by user_code or full_name (optional)
+        status: Active/Inactive/Revoked (optional)
+        user_type: Gold/Silver/Diamond (optional)
+    """
+    try:
+        filters = {}
+        if status:
+            filters["status"] = status
+        if user_type:
+            filters["user_type"] = user_type
+
+        users = frappe.get_all(
+            "Keycloak User",
+            filters=filters,
+            fields=[
+                "user_code",
+                "full_name",
+                "email",
+                "user_type",
+                "status",
+                "company",
+                "user_location",
+                "designation",
+                "level",
+                "last_synced"
+            ],
+            order_by="full_name asc"
+        )
+
+        # Apply search filter
+        if search:
+            search_lower = search.lower()
+            users = [u for u in users if
+                search_lower in (u.get("user_code") or "").lower() or
+                search_lower in (u.get("full_name") or "").lower() or
+                search_lower in (u.get("email") or "").lower()
+            ]
+
+        # Format response
+        result = []
+        for u in users:
+            result.append({
+                "user_code": u.get("user_code"),
+                "full_name": u.get("full_name"),
+                "email": u.get("email"),
+                "user_type": u.get("user_type"),
+                "status": u.get("status"),
+                "primary_location": u.get("company"),
+                "locations": [l.strip() for l in (u.get("user_location") or "").split(",") if l.strip()],
+                "designation": u.get("designation"),
+                "level": u.get("level"),
+                "last_synced": str(u.get("last_synced")) if u.get("last_synced") else None
+            })
+
+        return {
+            "status": "success",
+            "count": len(result),
+            "users": result
+        }
+
+    except Exception as e:
+        frappe.logger().error(f"GET_KEYCLOAK_USERS: Error: {str(e)}")
+        return {
+            "status": "error",
+            "message": str(e)
+        }
+
+
+@frappe.whitelist()
+def get_keycloak_users(search=None, status=None, user_type=None):
+    """
+    API to list Keycloak Users with their details.
+    Used by React portal team.
+    
+    URL: /api/method/keycloak_integration.utils.get_keycloak_users
+    Params:
+        search: search by user_code or full_name (optional)
+        status: Active/Inactive/Revoked (optional)
+        user_type: Gold/Silver/Diamond (optional)
+    """
+    try:
+        filters = {}
+        if status:
+            filters["status"] = status
+        if user_type:
+            filters["user_type"] = user_type
+
+        users = frappe.get_all(
+            "Keycloak User",
+            filters=filters,
+            fields=[
+                "user_code",
+                "full_name",
+                "email",
+                "user_type",
+                "status",
+                "company",
+                "user_location",
+                "designation",
+                "level",
+                "last_synced"
+            ],
+            order_by="full_name asc"
+        )
+
+        # Apply search filter
+        if search:
+            search_lower = search.lower()
+            users = [u for u in users if
+                search_lower in (u.get("user_code") or "").lower() or
+                search_lower in (u.get("full_name") or "").lower() or
+                search_lower in (u.get("email") or "").lower()
+            ]
+
+        # Format response
+        result = []
+        for u in users:
+            result.append({
+                "user_code": u.get("user_code"),
+                "full_name": u.get("full_name"),
+                "email": u.get("email"),
+                "user_type": u.get("user_type"),
+                "status": u.get("status"),
+                "primary_location": u.get("company"),
+                "locations": [l.strip() for l in (u.get("user_location") or "").split(",") if l.strip()],
+                "designation": u.get("designation"),
+                "level": u.get("level"),
+                "last_synced": str(u.get("last_synced")) if u.get("last_synced") else None
+            })
+
+        return {
+            "status": "success",
+            "count": len(result),
+            "users": result
+        }
+
+    except Exception as e:
+        frappe.logger().error(f"GET_KEYCLOAK_USERS: Error: {str(e)}")
+        return {
+            "status": "error",
+            "message": str(e)
+        }
+
+
+@frappe.whitelist()
+def get_frappe_keycloak_users(search=None, status=None, user_type=None):
+    """
+    API to list Keycloak Users with their details.
+    Used by React portal team.
+    
+    URL: /api/method/keycloak_integration.utils.get_keycloak_users
+    Params:
+        search: search by user_code or full_name (optional)
+        status: Active/Inactive/Revoked (optional)
+        user_type: Gold/Silver/Diamond (optional)
+    """
+    try:
+        filters = {}
+        if status:
+            filters["status"] = status
+        if user_type:
+            filters["user_type"] = user_type
+
+        users = frappe.get_all(
+            "Keycloak User",
+            filters=filters,
+            fields=[
+                "user_code",
+                "full_name",
+                "email",
+                "user_type",
+                "status",
+                "company",
+                "user_location",
+                "designation",
+                "level",
+                "last_synced"
+            ],
+            order_by="full_name asc"
+        )
+
+        # Apply search filter
+        if search:
+            search_lower = search.lower()
+            users = [u for u in users if
+                search_lower in (u.get("user_code") or "").lower() or
+                search_lower in (u.get("full_name") or "").lower() or
+                search_lower in (u.get("email") or "").lower()
+            ]
+
+        # Format response
+        result = []
+        for u in users:
+            result.append({
+                "user_code": u.get("user_code"),
+                "full_name": u.get("full_name"),
+                "email": u.get("email"),
+                "user_type": u.get("user_type"),
+                "status": u.get("status"),
+                "primary_location": u.get("company"),
+                "locations": [l.strip() for l in (u.get("user_location") or "").split(",") if l.strip()],
+                "designation": u.get("designation"),
+                "level": u.get("level"),
+                "last_synced": str(u.get("last_synced")) if u.get("last_synced") else None
+            })
+
+        return {
+            "status": "success",
+            "count": len(result),
+            "users": result
+        }
+
+    except Exception as e:
+        frappe.logger().error(f"GET_KEYCLOAK_USERS: Error: {str(e)}")
+        return {
+            "status": "error",
+            "message": str(e)
+        }
+
+@frappe.whitelist(allow_guest=True)
+def get_central_portal_users(search: str = None, status: str = None, user_type: str = None):
+    """
+    API to list Keycloak Users with their details.
+    Used by React portal team.
+
+    URL: /api/method/keycloak_integration.utils.get_central_portal_users
+    Params:
+        search: search by user_code, full_name or email (optional)
+        status: Active/Inactive/Revoked (optional)
+        user_type: Gold/Silver/Diamond (optional)
+    """
+    try:
+        filters = {}
+        if status:
+            filters["status"] = status
+        if user_type:
+            filters["user_type"] = user_type
+
+        users = frappe.get_all(
+            "Keycloak User",
+            filters=filters,
+            fields=[
+                "user_code",
+                "full_name",
+                "email",
+                "user_type",
+                "status",
+                "company",
+                "user_location",
+                "designation",
+                "level",
+                "last_synced"
+            ],
+            order_by="full_name asc"
+        )
+
+        if search:
+            search_lower = search.lower()
+            users = [u for u in users if
+                search_lower in (u.get("user_code") or "").lower() or
+                search_lower in (u.get("full_name") or "").lower() or
+                search_lower in (u.get("email") or "").lower()
+            ]
+
+        result = []
+        for u in users:
+            result.append({
+                "user_code": u.get("user_code"),
+                "full_name": u.get("full_name"),
+                "email": u.get("email"),
+                "user_type": u.get("user_type"),
+                "status": u.get("status"),
+                "primary_location": u.get("company"),
+                "locations": [l.strip() for l in (u.get("user_location") or "").split(",") if l.strip()],
+                "designation": u.get("designation"),
+                "level": u.get("level"),
+                "last_synced": str(u.get("last_synced")) if u.get("last_synced") else None
+            })
+
+        return {
+            "status": "success",
+            "count": len(result),
+            "users": result
+        }
+
+    except Exception as e:
+        frappe.logger().error(f"GET_CENTRAL_PORTAL_USERS: Error: {str(e)}")
+        return {
+            "status": "error",
+            "message": str(e)
+        }

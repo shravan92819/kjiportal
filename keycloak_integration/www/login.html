@@ -1,0 +1,694 @@
+{% extends "templates/web.html" %}
+ 
+{% macro email_login_body() -%}
+<div class="page-card-actions" style="padding-top:0 !important;">
+
+  {% if not disable_user_pass_login or (ldap_settings and ldap_settings.enabled) %}
+  <!-- Admin toggle button -->
+  <button type="button" id="kj-admin-toggle" class="btn btn-sm btn-block btn-login-option kj-admin-btn">
+    <span style="display:flex;align-items:center;gap:9px;">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      Admin Login
+    </span>
+    <svg class="kj-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+  </button>
+
+  <!-- Collapsible form section -->
+  <div id="kj-admin-section" class="kj-admin-section">
+    <div class="kj-admin-inner">
+      <div class="form-group">
+        <label class="form-label kj-label" for="login_email">{{ login_label or _("Username or Email")}}</label>
+        <div class="email-field">
+          <input type="text" id="login_email" class="form-control"
+            placeholder="{% if login_name_placeholder %}{{ login_name_placeholder }}{% else %}{{ _('Enter your username or email') }}{% endif %}"
+            required autocomplete="username">
+        </div>
+      </div>
+
+      <div id="kj-password-block">
+        <div class="form-group">
+          <label class="form-label kj-label" for="login_password">{{ _("Password") }}</label>
+          <div class="password-field">
+            <input type="password" id="login_password" class="form-control" placeholder="••••••••••••"
+              autocomplete="current-password">
+            <span toggle="#login_password" class="toggle-password">
+              <svg class="eye-icon eye-show" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="eye-icon eye-hide" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+            </span>
+          </div>
+        </div>
+        {% if not disable_user_pass_login %}
+        <p class="forgot-password-message">
+          <a href="#forgot">{{ _("Forgot Password?") }}</a>
+        </p>
+        {% endif %}
+      </div>
+
+      {% if not disable_user_pass_login %}
+      <button id="kj-login-btn" class="btn btn-sm btn-primary btn-block btn-login" type="submit" style="margin-top:1rem;">
+        {{ _("Sign In") }}
+      </button>
+      {% endif %}
+
+      {% if ldap_settings and ldap_settings.enabled %}
+      <button class="btn btn-sm btn-default btn-block btn-login btn-ldap-login" style="margin-top:0.65rem;">
+        {{ _("Login with LDAP") }}
+      </button>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% for provider in provider_logins %}
+    {% if "keycloak" in provider.name|lower %}
+    <a id="kj-keycloak-btn" href="{{ provider.auth_url }}"
+      class="btn btn-sm btn-block btn-login-option btn-{{ provider.name }}">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      {{ _("Login with Employee Code") }}
+    </a>
+    {% endif %}
+  {% endfor %}
+
+  {% set ns = namespace(keycloak_found=false) %}
+  {% for provider in provider_logins %}
+    {% if "keycloak" in provider.name|lower %}{% set ns.keycloak_found = true %}{% endif %}
+  {% endfor %}
+  {% if not ns.keycloak_found %}
+  <a id="kj-keycloak-fallback" href="/api/method/frappe.integrations.oauth2.login_via?provider=keycloak&redirect_to=/app"
+    class="btn btn-sm btn-block btn-login-option">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+    {{ _("Login with Employee Code") }}
+  </a>
+  {% endif %}
+
+</div>
+{% endmacro %}
+ 
+{% block head_include %}
+{{ include_style('login.bundle.css') }}
+
+
+ 
+<style>
+/* ════════════════════════════════════════
+   KALYAN JEWELLERS — SPLIT LAYOUT LOGIN
+   Left: Dark branded panel | Right: Clean form
+   ════════════════════════════════════════ */
+:root {
+  --kj-navy:        #1a1145;
+  --kj-navy-deep:   #0d0a2e;
+  --kj-navy-mid:    #2a1f6b;
+  --kj-gold:        #c9a84c;
+  --kj-gold-light:  #e8c96a;
+  --kj-red:         #c0282d;
+  --kj-white:       #ffffff;
+  --kj-off-white:   #f7f8fc;
+  --kj-text:        #1a1a2e;
+  --kj-muted:       #8890a8;
+  --kj-border:      #e2e5ef;
+}
+ 
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+ 
+body, html {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif !important;
+  background: var(--kj-off-white);
+}
+ 
+/* Hide Frappe defaults */
+.navbar, .sign-up-message, .for-login > .page-card-head,
+.btn-login-with-email-link, .login-with-email-link { display: none !important; }
+ 
+/* ── FULL SCREEN WRAPPER ── */
+.for-login {
+  position: fixed;
+  inset: 0;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  min-height: 100vh !important;
+  padding: 0 !important;
+}
+ 
+/* ══════════════════════════
+   LEFT PANEL — Dark Branded
+   ══════════════════════════ */
+.kj-left-panel {
+  width: 50%;
+  min-height: 100vh;
+  background: linear-gradient(160deg, #1f1242 0%, #0b0722 65%, #05030f 110%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 3rem 2.5rem;
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+ 
+.kj-left-panel::before {
+  content: '';
+  position: absolute; inset: 0;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% 0%, rgba(201,168,76,0.08) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 40% at 10% 80%, rgba(26,17,69,0.6) 0%, transparent 55%);
+  pointer-events: none;
+}
+ 
+.kj-left-panel::after {
+  content: '';
+  position: absolute; inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60'%3E%3Cpath d='M30 2L58 30L30 58L2 30Z' fill='none' stroke='rgba(201,168,76,0.05)' stroke-width='1'/%3E%3C/svg%3E");
+  pointer-events: none;
+}
+ 
+.kj-left-content {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+}
+ 
+.kj-logo-wrap img {
+  height: 110px;
+  width: auto;
+  object-fit: contain;
+}
+.kj-logo-fallback { display: none; }
+.kj-lf-name {
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  font-size: 2.8rem;
+  color: #fff;
+  letter-spacing: 0.08em;
+  line-height: 1;
+}
+.kj-lf-sub {
+  font-size: 0.65rem;
+  letter-spacing: 0.4em;
+  text-transform: uppercase;
+  color: var(--kj-gold-light);
+  margin-top: 2px;
+}
+ 
+.kj-orn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100px;
+}
+.kj-orn-line {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(201,168,76,0.6));
+}
+.kj-orn-line.r {
+  background: linear-gradient(90deg, rgba(201,168,76,0.6), transparent);
+}
+.kj-orn-dot {
+  width: 5px;
+  height: 5px;
+  background: var(--kj-gold);
+  transform: rotate(45deg);
+  flex-shrink: 0;
+}
+ 
+.kj-tagline-title {
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  font-size: 2rem;
+  color: var(--kj-white);
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+.kj-tagline-sub {
+  font-size: 0.82rem;
+  color: rgba(255,255,255,0.5);
+  letter-spacing: 0.02em;
+  line-height: 1.6;
+  max-width: 280px;
+  margin-top: 0.4rem;
+}
+ 
+.kj-left-footer {
+  position: absolute;
+  bottom: 1.8rem;
+  left: 0; right: 0;
+  text-align: center;
+  font-size: 0.6rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.2);
+}
+ 
+/* ══════════════════════════
+   RIGHT PANEL — Clean Form
+   ══════════════════════════ */
+.kj-right-panel {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3rem 2rem;
+  background: var(--kj-white);
+  min-height: 100vh;
+}
+ 
+.kj-form-wrap {
+  width: 100%;
+  max-width: 440px;
+  animation: kj-fadein 0.5s ease both;
+}
+@keyframes kj-fadein {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+ 
+.kj-form-title {
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  font-size: 2.2rem;
+  color: var(--kj-text);
+  margin-bottom: 0.25rem;
+  letter-spacing: -0.01em;
+}
+.kj-form-sub {
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--kj-muted);
+  margin-bottom: 2rem;
+}
+ 
+.kj-error-box {
+  margin-bottom: 1.2rem;
+  padding: 0.8rem 1rem;
+  background: #fff5f5;
+  border: 1px solid #fecaca;
+  border-left: 4px solid var(--kj-red);
+  border-radius: 6px;
+  color: var(--kj-red);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+ 
+.kj-role-hint {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 1.2rem;
+  padding: 0.6rem 0.9rem;
+  background: #f0f1ff;
+  border: 1px solid #c7caff;
+  border-left: 3px solid var(--kj-navy);
+  border-radius: 6px;
+  font-size: 0.75rem;
+  color: var(--kj-navy);
+  font-weight: 500;
+}
+ 
+/* Override Frappe card styles */
+.login-content.page-card {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  padding: 0 !important;
+}
+ 
+.page-card-body {
+  padding: 0 !important;
+  margin-bottom: 0.5rem !important;
+}
+ 
+.kj-label {
+  font-size: 0.7rem !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+  color: var(--kj-muted) !important;
+  margin-bottom: 0.45rem !important;
+  display: block !important;
+}
+ 
+.form-group {
+  margin-bottom: 1.2rem;
+}
+ 
+.form-control {
+  background: var(--kj-off-white) !important;
+  border: 1.5px solid var(--kj-border) !important;
+  border-radius: 8px !important;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif !important;
+  font-size: 0.92rem !important;
+  color: var(--kj-text) !important;
+  padding: 0.82rem 1rem !important;
+  width: 100% !important;
+  transition: border-color 0.2s, background 0.2s, box-shadow 0.2s !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+.form-control::placeholder { color: #c0c5d8 !important; }
+.form-control:focus {
+  border-color: var(--kj-navy) !important;
+  background: var(--kj-white) !important;
+  box-shadow: 0 0 0 3px rgba(26,17,69,0.08) !important;
+}
+ 
+.password-field { position: relative; }
+.password-field .form-control { padding-right: 2.8rem !important; }
+.toggle-password {
+  position: absolute !important;
+  right: 12px !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  margin-top: auto !important;
+  margin-bottom: auto !important;
+  height: 18px !important;
+  display: flex !important;
+  align-items: center !important;
+  line-height: 0 !important;
+  color: var(--kj-muted) !important;
+  cursor: pointer !important;
+  user-select: none;
+  transition: color 0.2s;
+}
+.toggle-password:hover { color: var(--kj-navy) !important; }
+ 
+.forgot-password-message {
+  text-align: right;
+  margin-top: 0.4rem;
+  margin-bottom: 0;
+}
+.forgot-password-message a {
+  font-size: 0.76rem !important;
+  color: var(--kj-muted) !important;
+  text-decoration: none !important;
+  transition: color 0.2s;
+}
+.forgot-password-message a:hover { color: var(--kj-navy) !important; }
+ 
+.page-card-actions {
+  padding: 0.6rem 0 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0.65rem !important;
+}
+ 
+/* Sign In button */
+.btn-login:not(.btn-login-option) {
+  background: var(--kj-navy) !important;
+  border: none !important;
+  border-radius: 8px !important;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif !important;
+  font-size: 0.88rem !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+  color: #fff !important;
+  padding: 0.9rem 1rem !important;
+  cursor: pointer;
+  transition: background 0.2s, transform 0.15s, box-shadow 0.2s !important;
+  box-shadow: 0 4px 14px rgba(26,17,69,0.25) !important;
+  width: 100% !important;
+}
+.btn-login:not(.btn-login-option):hover {
+  background: var(--kj-navy-mid) !important;
+  transform: translateY(-1px) !important;
+  box-shadow: 0 6px 20px rgba(26,17,69,0.3) !important;
+}
+ 
+/* Employee Code / Keycloak button */
+.btn-login-option {
+  background: var(--kj-white) !important;
+  border: 1.5px solid var(--kj-border) !important;
+  border-radius: 8px !important;
+  color: var(--kj-text) !important;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif !important;
+  font-size: 0.88rem !important;
+  font-weight: 500 !important;
+  padding: 0.85rem 1rem !important;
+  text-decoration: none !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 9px !important;
+  transition: border-color 0.2s, background 0.2s, transform 0.15s !important;
+  width: 100% !important;
+}
+.btn-login-option:hover {
+  border-color: var(--kj-navy) !important;
+  background: var(--kj-off-white) !important;
+  transform: translateY(-1px) !important;
+  color: var(--kj-navy) !important;
+}
+ 
+@media (max-width: 768px) {
+  .for-login {
+  position: fixed;
+  inset: 0; flex-direction: column !important; }
+  .kj-left-panel {
+    width: 100% !important;
+    min-height: auto !important;
+    padding: 2.5rem 2rem !important;
+  }
+  .kj-right-panel {
+    padding: 2.5rem 1.5rem !important;
+    min-height: auto !important;
+  }
+  .kj-left-footer { position: relative; bottom: auto; margin-top: 1rem; }
+}
+.kj-form-title { font-size: 2.6rem !important; font-weight: 700 !important; letter-spacing: 1px !important; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif !important; } .kj-label { font-size: 0.72rem !important; font-weight: 600 !important; letter-spacing: 0.12em !important; } .btn-login:not(.btn-login-option) { font-size: 1rem !important; font-weight: 600 !important; letter-spacing: 1px !important; } .kj-tagline-title { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif !important; font-weight: 700 !important; font-size: 1.5rem !important; } .kj-tagline-sub { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif !important; }
+
+/* ── Admin collapsible ── */
+.kj-admin-btn {
+  justify-content: space-between !important;
+}
+.kj-admin-btn.open {
+  border-color: var(--kj-navy) !important;
+  color: var(--kj-navy) !important;
+}
+.kj-chevron {
+  transition: transform 0.3s ease;
+  flex-shrink: 0;
+}
+.kj-admin-btn.open .kj-chevron {
+  transform: rotate(180deg);
+}
+.kj-admin-section {
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.38s ease;
+}
+.kj-admin-section.open {
+  max-height: 520px;
+}
+.kj-admin-inner {
+  padding: 0.9rem 0 0.2rem;
+}</style>
+{% endblock %}
+ 
+{% macro logo_section(title=null) %}{% endmacro %}
+ 
+{% block page_content %}
+<div>
+  <noscript>
+    <div class="text-center my-5">
+      <h4>{{ _("Javascript is disabled on your browser") }}</h4>
+      <p class="text-muted">{{ _("You need to enable JavaScript for your app to work.") }}</p>
+    </div>
+  </noscript>
+ 
+  <section class="for-login">
+ 
+    <!-- ══ LEFT PANEL ══ -->
+    <div class="kj-left-panel">
+      <div class="kj-left-content">
+        <div class="kj-logo-wrap">
+          <img
+            src="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4NCjwhLS0gR2VuZXJhdG9yOiBBZG9iZSBJbGx1c3RyYXRvciAxOS4wLjAsIFNWRyBFeHBvcnQgUGx1Zy1JbiAuIFNWRyBWZXJzaW9uOiA2LjAwIEJ1aWxkIDApICAtLT4NCjxzdmcgdmVyc2lvbj0iMS4xIiBpZD0iTGF5ZXJfMSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB4bWxuczp4bGluaz0iaHR0cDovL3d3dy53My5vcmcvMTk5OS94bGluayIgeD0iMHB4IiB5PSIwcHgiDQoJIHZpZXdCb3g9Ii0xOTYgMzM4LjUgMTQ2LjYgMTE3LjQiIHN0eWxlPSJlbmFibGUtYmFja2dyb3VuZDpuZXcgLTE5NiAzMzguNSAxNDYuNiAxMTcuNDsiIHhtbDpzcGFjZT0icHJlc2VydmUiPg0KPHN0eWxlIHR5cGU9InRleHQvY3NzIj4NCgkuc3Qwe2ZpbGw6dXJsKCNTVkdJRF8xXyk7fQ0KCS5zdDF7ZmlsbDp1cmwoI1NWR0lEXzJfKTt9DQoJLnN0MntmaWxsOiNGNkQ4NUE7fQ0KCS5zdDN7ZmlsbDp1cmwoI1NWR0lEXzNfKTt9DQo8L3N0eWxlPg0KPGc+DQoJDQoJCTxsaW5lYXJHcmFkaWVudCBpZD0iU1ZHSURfMV8iIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIiB4MT0iLTExMC43ODQiIHkxPSIzODIuOTE1MSIgeDI9Ii0xMzcuNDE1MSIgeTI9IjQzMC45NTg4IiBncmFkaWVudFRyYW5zZm9ybT0ibWF0cml4KDEgMCAwIC0xIDAgNzk2KSI+DQoJCTxzdG9wICBvZmZzZXQ9IjAiIHN0eWxlPSJzdG9wLWNvbG9yOiNGRkRFMDAiLz4NCgkJPHN0b3AgIG9mZnNldD0iMC4xOCIgc3R5bGU9InN0b3AtY29sb3I6I0ZFRDYwMCIvPg0KCQk8c3RvcCAgb2Zmc2V0PSIwLjU1IiBzdHlsZT0ic3RvcC1jb2xvcjojRkZDRDBBIi8+DQoJCTxzdG9wICBvZmZzZXQ9IjAuODQiIHN0eWxlPSJzdG9wLWNvbG9yOiM5NTZCMjkiLz4NCgkJPHN0b3AgIG9mZnNldD0iMSIgc3R5bGU9InN0b3AtY29sb3I6IzMwMTMwRCIvPg0KCTwvbGluZWFyR3JhZGllbnQ+DQoJPHBhdGggY2xhc3M9InN0MCIgZD0iTS0xMzguNiwzNzMuOGwtNS40LDExLjhjMCwxMy40LDI2LjIsMTMuNCwyOS42LDEzLjRsMCwwYzMuNCwwLDEyLDEuMywxMiwxLjNjLTIuNC0yMi43LTIxLjQtMzIuOS0yMS40LTMyLjkNCgkJTC0xMzguNiwzNzMuOHoiLz4NCgkNCgkJPGxpbmVhckdyYWRpZW50IGlkPSJTVkdJRF8yXyIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiIHgxPSItODcuODY5MiIgeTE9IjQzMi43MzQyIiB4Mj0iLTE1MC44NDkzIiB5Mj0iNDMzLjgzMzUiIGdyYWRpZW50VHJhbnNmb3JtPSJtYXRyaXgoMSAwIDAgLTEgMCA3OTYpIj4NCgkJPHN0b3AgIG9mZnNldD0iMCIgc3R5bGU9InN0b3AtY29sb3I6I0ZGREUwMCIvPg0KCQk8c3RvcCAgb2Zmc2V0PSIwLjYzIiBzdHlsZT0ic3RvcC1jb2xvcjojRkZDRDBBIi8+DQoJCTxzdG9wICBvZmZzZXQ9IjEiIHN0eWxlPSJzdG9wLWNvbG9yOiNCMTZCMjgiLz4NCgk8L2xpbmVhckdyYWRpZW50Pg0KCTxwYXRoIGNsYXNzPSJzdDEiIGQ9Ik0tMTQzLjksMzUzLjZ2MzMuMmMwLDAsMi00LjUsNy41LTcuM2wwLDBjOC45LTQuNCwzMS42LTE1LjIsMzQtNDFjMCwwLTkuMSwxLjYtMTMuOSwyLjRsMCwwDQoJCUMtMTIwLjksMzQxLjYtMTQzLjgsMzQxLjgtMTQzLjksMzUzLjZ6Ii8+DQoJPHBhdGggY2xhc3M9InN0MiIgZD0iTS0xOTUuOCw0NTNsMS0wLjFjMCwwLjcsMC4yLDEuMSwwLjQsMS40YzAuMiwwLjIsMC41LDAuNCwwLjksMC40YzAuMywwLDAuNS0wLjEsMC43LTAuMg0KCQljMC4yLTAuMSwwLjQtMC4zLDAuNC0wLjVjMC4xLTAuMiwwLjEtMC42LDAuMS0xLjFWNDQ3aDEuMXY1LjljMCwwLjctMC4xLDEuMy0wLjMsMS43cy0wLjQsMC43LTAuOCwwLjljLTAuNCwwLjItMC44LDAuMy0xLjMsMC4zDQoJCWMtMC44LDAtMS4zLTAuMi0xLjctMC43Qy0xOTUuNyw0NTQuNS0xOTUuOSw0NTMuOC0xOTUuOCw0NTN6Ii8+DQoJPHBvbHlnb24gY2xhc3M9InN0MiIgcG9pbnRzPSItMTgwLjYsNDU1LjQgLTE4MC42LDQ0Ni44IC0xNzQuMyw0NDYuOCAtMTc0LjMsNDQ3LjggLTE3OS40LDQ0Ny44IC0xNzkuNCw0NTAuNSAtMTc0LjcsNDUwLjUgDQoJCS0xNzQuNyw0NTEuNSAtMTc5LjQsNDUxLjUgLTE3OS40LDQ1NC40IC0xNzQuMSw0NTQuNCAtMTc0LjEsNDU1LjQgCSIvPg0KCTxwYXRoIGNsYXNzPSJzdDIiIGQ9Ik0tMTYyLjQsNDU1LjRsLTIuMy04LjZoMS4ybDEuMyw1LjZjMC4xLDAuNiwwLjMsMS4yLDAuNCwxLjhjMC4yLTAuOSwwLjMtMS41LDAuNC0xLjZsMS42LTUuOGgxLjRsMS4yLDQuNA0KCQljMC4zLDEuMSwwLjUsMi4xLDAuNywzLjFjMC4xLTAuNSwwLjMtMS4yLDAuNC0xLjlsMS40LTUuNWgxLjFsLTIuNCw4LjZoLTEuMWwtMS44LTYuNmMtMC4yLTAuNS0wLjItMC45LTAuMy0xDQoJCWMtMC4xLDAuNC0wLjIsMC43LTAuMywxbC0xLjgsNi42aC0xLjFWNDU1LjR6Ii8+DQoJPHBvbHlnb24gY2xhc3M9InN0MiIgcG9pbnRzPSItMTQzLjgsNDU1LjQgLTE0My44LDQ0Ni44IC0xMzcuNiw0NDYuOCAtMTM3LjYsNDQ3LjggLTE0Mi43LDQ0Ny44IC0xNDIuNyw0NTAuNSAtMTM3LjksNDUwLjUgDQoJCS0xMzcuOSw0NTEuNSAtMTQyLjcsNDUxLjUgLTE0Mi43LDQ1NC40IC0xMzcuNCw0NTQuNCAtMTM3LjQsNDU1LjQgCSIvPg0KCTxwb2x5Z29uIGNsYXNzPSJzdDIiIHBvaW50cz0iLTEyNy4yLDQ1NS40IC0xMjcuMiw0NDYuOCAtMTI2LjEsNDQ2LjggLTEyNi4xLDQ1NC40IC0xMjEuOCw0NTQuNCAtMTIxLjgsNDU1LjQgCSIvPg0KCTxwb2x5Z29uIGNsYXNzPSJzdDIiIHBvaW50cz0iLTEwNy43LDQ1NS40IC0xMDcuNyw0NDYuOCAtMTA2LjYsNDQ2LjggLTEwNi42LDQ1NC40IC0xMDIuMyw0NTQuNCAtMTAyLjMsNDU1LjQgCSIvPg0KCTxwb2x5Z29uIGNsYXNzPSJzdDIiIHBvaW50cz0iLTkyLjEsNDU1LjQgLTkyLjEsNDQ2LjggLTg1LjksNDQ2LjggLTg1LjksNDQ3LjggLTkxLDQ0Ny44IC05MSw0NTAuNSAtODYuMiw0NTAuNSAtODYuMiw0NTEuNSANCgkJLTkxLDQ1MS41IC05MSw0NTQuNCAtODUuNyw0NTQuNCAtODUuNyw0NTUuNCAJIi8+DQoJPHBhdGggY2xhc3M9InN0MiIgZD0iTS03NS4zLDQ1NS40di04LjZoMy44YzAuOCwwLDEuNCwwLjEsMS44LDAuMmMwLjQsMC4yLDAuNywwLjQsMSwwLjhjMC4yLDAuNCwwLjQsMC44LDAuNCwxLjMNCgkJYzAsMC42LTAuMiwxLjEtMC42LDEuNWMtMC40LDAuNC0xLDAuNy0xLjgsMC44YzAuMywwLjEsMC41LDAuMywwLjcsMC40YzAuMywwLjMsMC42LDAuNywwLjksMS4xbDEuNSwyLjNILTY5bC0xLjEtMS44DQoJCWMtMC4zLTAuNS0wLjYtMC45LTAuOC0xLjJjLTAuMi0wLjMtMC40LTAuNS0wLjYtMC42Yy0wLjItMC4xLTAuMy0wLjItMC41LTAuMmMtMC4xLDAtMC4zLDAtMC42LDBoLTEuM3YzLjhoLTEuNFY0NTUuNHoNCgkJIE0tNzQuMiw0NTAuNkwtNzQuMiw0NTAuNmgyLjVjMC41LDAsMC45LTAuMSwxLjItMC4yczAuNS0wLjMsMC43LTAuNWMwLjItMC4yLDAuMi0wLjUsMC4yLTAuOGMwLTAuNC0wLjEtMC43LTAuNC0xDQoJCWMtMC4zLTAuMy0wLjgtMC40LTEuNC0wLjRoLTIuN3YyLjlILTc0LjJ6Ii8+DQoJPHBhdGggY2xhc3M9InN0MiIgZD0iTS01Ni4zLDQ1Mi43bDEuMS0wLjFjMCwwLjQsMC4yLDAuOCwwLjQsMS4xYzAuMiwwLjMsMC41LDAuNSwwLjksMC43YzAuNCwwLjIsMC44LDAuMywxLjMsMC4zDQoJCWMwLjQsMCwwLjgtMC4xLDEuMi0wLjJjMC4zLTAuMSwwLjYtMC4zLDAuNy0wLjVjMC4yLTAuMiwwLjItMC41LDAuMi0wLjdjMC0wLjMtMC4xLTAuNS0wLjItMC43Yy0wLjItMC4yLTAuNC0wLjQtMC44LTAuNQ0KCQljLTAuMi0wLjEtMC43LTAuMi0xLjUtMC40Yy0wLjgtMC4yLTEuMy0wLjQtMS43LTAuNWMtMC40LTAuMi0wLjctMC41LTAuOS0wLjhjLTAuMi0wLjMtMC4zLTAuNy0wLjMtMS4xYzAtMC40LDAuMS0wLjgsMC40LTEuMg0KCQljMC4yLTAuNCwwLjYtMC43LDEuMS0wLjljMC41LTAuMiwxLTAuMywxLjYtMC4zczEuMiwwLjEsMS43LDAuM2MwLjUsMC4yLDAuOSwwLjUsMS4xLDAuOWMwLjMsMC40LDAuNCwwLjksMC40LDEuNGwtMS4xLDAuMQ0KCQljLTAuMS0wLjUtMC4zLTEtMC42LTEuMmMtMC4zLTAuMy0wLjgtMC40LTEuNS0wLjRzLTEuMiwwLjEtMS41LDAuNGMtMC4zLDAuMy0wLjUsMC42LTAuNSwwLjljMCwwLjMsMC4xLDAuNiwwLjMsMC44DQoJCWMwLjIsMC4yLDAuOCwwLjQsMS43LDAuNmMwLjksMC4yLDEuNiwwLjQsMS45LDAuNmMwLjUsMC4yLDAuOSwwLjUsMS4xLDAuOWMwLjIsMC40LDAuNCwwLjgsMC40LDEuMmMwLDAuNS0wLjEsMC45LTAuNCwxLjMNCgkJYy0wLjMsMC40LTAuNiwwLjctMS4xLDAuOWMtMC41LDAuMi0xLDAuMy0xLjcsMC4zYy0wLjgsMC0xLjQtMC4xLTItMC4zYy0wLjUtMC4yLTAuOS0wLjYtMS4yLTFDLTU2LjEsNDUzLjgtNTYuMyw0NTMuMi01Ni4zLDQ1Mi43DQoJCXoiLz4NCgkNCgkJPHJhZGlhbEdyYWRpZW50IGlkPSJTVkdJRF8zXyIgY3g9Ii0xMjIuNzUiIGN5PSIzNzAuMyIgcj0iMzkuMjEzNyIgZ3JhZGllbnRUcmFuc2Zvcm09Im1hdHJpeCgxIDAgMCAtMSAwIDc5NikiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj4NCgkJPHN0b3AgIG9mZnNldD0iMCIgc3R5bGU9InN0b3AtY29sb3I6I0VCMjIyNyIvPg0KCQk8c3RvcCAgb2Zmc2V0PSIwLjU0IiBzdHlsZT0ic3RvcC1jb2xvcjojRTAxRjI2Ii8+DQoJCTxzdG9wICBvZmZzZXQ9IjEiIHN0eWxlPSJzdG9wLWNvbG9yOiNDRDIwMjciLz4NCgk8L3JhZGlhbEdyYWRpZW50Pg0KCTxwYXRoIGNsYXNzPSJzdDMiIGQ9Ik0tNDkuNSw0NDIuNGwtMC4zLTAuM2wtMjEuOS0yMi40djIwLjl2MC4yaC0wLjJILTc2aC0wLjJ2LTAuMnYtMzEuMlY0MDlsMC4zLDAuM2wyMS45LDIyLjV2LTIxLjJ2LTAuMmgwLjINCgkJaDQuMWgwLjJ2MC4yVjQ0MlY0NDIuNEwtNDkuNSw0NDIuNHogTS03OC41LDQ0MC43TC03OC41LDQ0MC43aC0wLjNoLTQuM2gtMC4xdi0wLjFsLTkuNy0yMS40bC05LjYsMjEuNHYwLjFoLTAuMWgtNC40aC0wLjMNCgkJbDAuMS0wLjJsMTQtMzEuMWwwLjItMC4zbDAuMiwwLjNsMTQuMSwzMS4xTC03OC41LDQ0MC43TC03OC41LDQ0MC43eiBNLTExMyw0NDAuN3YtMC4ydi0xMy43bDkuOC0xNi4ybDAuMi0wLjNoLTAuM2gtNC41aC0wLjINCgkJbC0wLjEsMC4xbC03LjEsMTEuOGwtNy4yLTExLjhsLTAuMS0wLjFoLTAuMWgtNC41aC0wLjNsMC4yLDAuM2w5LjgsMTYuMnYxMy42djAuMmgwLjJMLTExMyw0NDAuN0wtMTEzLDQ0MC43TC0xMTMsNDQwLjcNCgkJTC0xMTMsNDQwLjd6IE0tMTI1LjgsNDQwLjdMLTEyNS44LDQ0MC43aC0wLjJoLTEzLjhoLTAuMnYtMC4ydi0zMHYtMC4yaDAuMmg0aDAuMnYwLjJ2MjUuN2g5LjZoMC4ydjAuMnY0VjQ0MC43TC0xMjUuOCw0NDAuN3oNCgkJIE0tMTQyLjUsNDQwLjdMLTE0Mi41LDQ0MC43aC0wLjNoLTQuMmgtMC4xdi0wLjFsLTkuNy0yMS40bC05LjYsMjEuNHYwLjFoLTAuMWgtNC4zaC0wLjNsMC4xLTAuMmwxNC0zMS4xbDAuMi0wLjNsMC4yLDAuMw0KCQlsMTQuMSwzMS4xVjQ0MC43TC0xNDIuNSw0NDAuN3ogTS0xNzIuNyw0NDAuN0wtMTcyLjcsNDQwLjdoLTAuNGgtNS4yaC0wLjFsLTAuMS0wLjFsLTEzLTE0LjN2MTQuMnYwLjJoLTAuMmgtNC4xaC0wLjJ2LTAuMnYtMzANCgkJdi0wLjJoMC4yaDQuMWgwLjJ2MC4ydjExLjhsMTIuNS0xMS44bDAsMGgwLjFoNS43aDAuNGwtMC4zLDAuM2wtMTQuNCwxMy44bDE0LjUsMTUuOUwtMTcyLjcsNDQwLjd6Ii8+DQo8L2c+DQo8L3N2Zz4NCg=="
+            alt="Kalyan Jewellers"
+            onerror="this.style.display='none'; document.querySelector('.kj-logo-fallback').style.display='flex';">
+          <div class="kj-logo-fallback" style="flex-direction:column;align-items:center;">
+            <div class="kj-lf-name">KALYAN</div>
+            <div class="kj-lf-sub">Jewellers</div>
+          </div>
+        </div>
+ 
+        <div class="kj-orn">
+          <div class="kj-orn-line"></div>
+          <div class="kj-orn-dot"></div>
+          <div class="kj-orn-line r"></div>
+        </div>
+ 
+        <div>
+          <div class="kj-tagline-title">Login to Kalyan</div>
+          <div class="kj-tagline-sub">Secure access to Kalyan Jewellers Enterprise Portal</div>
+        </div>
+      </div>
+ 
+      <div class="kj-left-footer">Kalyan Jewellers &nbsp;·&nbsp; Trusted Since 1993</div>
+    </div>
+ 
+    <!-- ══ RIGHT PANEL ══ -->
+    <div class="kj-right-panel">
+      <div class="kj-form-wrap">
+ 
+        <div class="kj-form-title">Welcome Back</div>
+        <div class="kj-form-sub">Sign in to your workspace</div>
+ 
+        {% if error_message %}
+        <div class="kj-error-box">⚠️ {{ error_message }}</div>
+        {% endif %}
+ 
+        <div class="kj-role-hint" id="kj-role-hint">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+          <span>Administrator — enter your password to continue</span>
+        </div>
+ 
+        <div class="login-content page-card">
+          <form class="form-signin form-login" role="form">
+            {%- if social_login or login_with_email_link -%}
+            <div>
+              <form class="form-signin form-login" role="form">
+                {{ email_login_body() }}
+              </form>
+              <div class="social-logins">
+                {% if not disable_user_pass_login or (ldap_settings and ldap_settings.enabled) %}
+                <p class="text-muted login-divider" id="kj-or-divider" style="display:none;">{{ _("or") }}</p>
+                {% endif %}
+              </div>
+            </div>
+            {% else %}
+              {{ email_login_body() }}
+            {%- endif -%}
+          </form>
+        </div>
+ 
+      </div>
+    </div>
+ 
+  </section>
+ 
+  {%- if social_login -%}
+  <section class="for-email-login" style="display:none;">
+    <div class="login-content page-card">
+      <form class="form-signin form-login" role="form">{{ email_login_body() }}</form>
+    </div>
+  </section>
+  {%- endif -%}
+ 
+  <section class="for-signup {{ 'signup-disabled' if disable_signup else '' }}">
+    <div class="login-content page-card">
+      {%- if not disable_signup -%}
+        {{ signup_form_template }}
+      {%- else -%}
+      <div class="page-card-head mb-2">
+        <span class="indicator gray">{{ _("Signup Disabled") }}</span>
+        <p class="text-muted mt-1 mb-8">{{ _("Signups have been disabled for this website.") }}</p>
+        <div><a href="/" class="btn btn-primary btn-md">{{ _("Home") }}</a></div>
+      </div>
+      {%- endif -%}
+    </div>
+  </section>
+ 
+  <section class="for-forgot">
+    <div class="login-content page-card">
+      <form class="form-signin form-forgot hide" role="form">
+        <div class="page-card-body">
+          <div class="form-group">
+            <label class="kj-label">Email Address</label>
+            <input type="email" id="forgot_email" class="form-control"
+              placeholder="{{ _('Enter your email') }}" required autofocus autocomplete="username">
+          </div>
+        </div>
+        <div class="page-card-actions">
+          <button class="btn btn-sm btn-primary btn-block btn-forgot btn-login" type="submit">
+            {{ _("Reset Password") }}
+          </button>
+          <p class="text-center mt-2">
+            <a href="#login" style="font-size:0.78rem; color:var(--kj-muted);">{{ _("Back to Login") }}</a>
+          </p>
+        </div>
+      </form>
+    </div>
+  </section>
+ 
+  <section class="for-login-with-email-link">
+    <div class="login-content page-card">
+      <form class="form-signin form-login-with-email-link hide" role="form">
+        <div class="page-card-body">
+          <div class="form-group">
+            <label class="kj-label">Email Address</label>
+            <input type="email" id="login_with_email_link_email" class="form-control"
+              placeholder="{{ _('Enter your email') }}" required autofocus autocomplete="username">
+          </div>
+        </div>
+        <div class="page-card-actions">
+          <button class="btn btn-sm btn-primary btn-block btn-login-with-email-link btn-login" type="submit">
+            {{ _("Send login link") }}
+          </button>
+          <p class="text-center mt-2">
+            <a href="#login" style="font-size:0.78rem; color:var(--kj-muted);">{{ _("Back to Login") }}</a>
+          </p>
+        </div>
+      </form>
+    </div>
+  </section>
+ 
+</div>
+{% endblock %}
+ 
+{% block script %}
+<script>{% include "templates/includes/login/login.js" %}</script>
+<script>
+(function () {
+  "use strict";
+
+  /* Override Frappe's default Show/Hide text toggle with eye icon swap */
+  $(document).ready(function () {
+    $(".toggle-password").off("click").on("click", function () {
+      var $toggle = $(this);
+      var input = $($toggle.attr("toggle"));
+      var isPassword = input.attr("type") === "password";
+      input.attr("type", isPassword ? "text" : "password");
+      $toggle.find(".eye-show").toggle(!isPassword);
+      $toggle.find(".eye-hide").toggle(isPassword);
+    });
+
+    /* Admin collapsible toggle */
+    var adminToggle = document.getElementById("kj-admin-toggle");
+    var adminSection = document.getElementById("kj-admin-section");
+    if (adminToggle && adminSection) {
+      adminToggle.addEventListener("click", function () {
+        this.classList.toggle("open");
+        adminSection.classList.toggle("open");
+      });
+    }
+  });
+
+  var keycloakBtn = document.getElementById("kj-keycloak-btn") || document.getElementById("kj-keycloak-fallback");
+
+  if (keycloakBtn) {
+    keycloakBtn.addEventListener("click", function () {
+      this.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg> Redirecting\u2026';
+      this.style.opacity = "0.7";
+      this.style.pointerEvents = "none";
+    });
+  }
+})();
+</script>
+{% endblock %}
+ 
+{% block sidebar %}{% endblock %}

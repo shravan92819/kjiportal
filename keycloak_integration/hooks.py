@@ -276,5 +276,3 @@ on_logout = ["keycloak_integration.utils.on_logout"]
 
 # Fallback — also trigger on session creation (covers SSO logins)
 on_session_creation = "keycloak_integration.utils.on_session_creation_handler"
-
-website_route_rules = [{'from_route': '/portal/<path:app_path>', 'to_route': 'portal'}, {'from_route': '/portal/<path:app_path>', 'to_route': 'portal'},]

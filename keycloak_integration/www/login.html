@@ -3,17 +3,30 @@
 {% macro email_login_body() -%}
 <div class="page-card-actions" style="padding-top:0 !important;">
 
-  {% if not disable_user_pass_login or (ldap_settings and ldap_settings.enabled) %}
-  <!-- Admin toggle button -->
-  <button type="button" id="kj-admin-toggle" class="btn btn-sm btn-block btn-login-option kj-admin-btn">
-    <span style="display:flex;align-items:center;gap:9px;">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-      Admin Login
-    </span>
-    <svg class="kj-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-  </button>
+  {% for provider in provider_logins %}
+    {% if "keycloak" in provider.name|lower %}
+    <a id="kj-keycloak-btn" href="{{ provider.auth_url }}"
+      class="btn btn-sm btn-block btn-login-option btn-{{ provider.name }} kj-keycloak-primary">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      {{ _("Log In With Keycloak") }}
+    </a>
+    {% endif %}
+  {% endfor %}
 
-  <!-- Collapsible form section -->
+  {% set ns = namespace(keycloak_found=false) %}
+  {% for provider in provider_logins %}
+    {% if "keycloak" in provider.name|lower %}{% set ns.keycloak_found = true %}{% endif %}
+  {% endfor %}
+  {% if not ns.keycloak_found %}
+  <a id="kj-keycloak-fallback" href="/api/method/frappe.integrations.oauth2.login_via?provider=keycloak&redirect_to=/app"
+    class="btn btn-sm btn-block btn-login-option kj-keycloak-primary">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+    {{ _("Log In With Keycloak") }}
+  </a>
+  {% endif %}
+
+  {% if not disable_user_pass_login or (ldap_settings and ldap_settings.enabled) %}
+  <!-- Collapsible admin form (triggered by * corner button) -->
   <div id="kj-admin-section" class="kj-admin-section">
     <div class="kj-admin-inner">
       <div class="form-group">
@@ -45,8 +58,8 @@
       </div>
 
       {% if not disable_user_pass_login %}
-      <button id="kj-login-btn" class="btn btn-sm btn-primary btn-block btn-login" type="submit" style="margin-top:1rem;">
-        {{ _("Sign In") }}
+      <button id="kj-login-btn" class="btn btn-sm btn-primary btn-block btn-login kj-admin-login-btn" type="submit" style="margin-top:1rem;">
+        {{ _("Admin Log In") }}
       </button>
       {% endif %}
 
@@ -57,28 +70,6 @@
       {% endif %}
     </div>
   </div>
-  {% endif %}
-
-  {% for provider in provider_logins %}
-    {% if "keycloak" in provider.name|lower %}
-    <a id="kj-keycloak-btn" href="{{ provider.auth_url }}"
-      class="btn btn-sm btn-block btn-login-option btn-{{ provider.name }}">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-      {{ _("Login with Employee Code") }}
-    </a>
-    {% endif %}
-  {% endfor %}
-
-  {% set ns = namespace(keycloak_found=false) %}
-  {% for provider in provider_logins %}
-    {% if "keycloak" in provider.name|lower %}{% set ns.keycloak_found = true %}{% endif %}
-  {% endfor %}
-  {% if not ns.keycloak_found %}
-  <a id="kj-keycloak-fallback" href="/api/method/frappe.integrations.oauth2.login_via?provider=keycloak&redirect_to=/app"
-    class="btn btn-sm btn-block btn-login-option">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-    {{ _("Login with Employee Code") }}
-  </a>
   {% endif %}
 
 </div>
@@ -259,6 +250,7 @@ body, html {
   padding: 3rem 2rem;
   background: var(--kj-white);
   min-height: 100vh;
+  position: relative;
 }
  
 .kj-form-wrap {
@@ -426,7 +418,7 @@ body, html {
   box-shadow: 0 6px 20px rgba(26,17,69,0.3) !important;
 }
  
-/* Employee Code / Keycloak button */
+/* Employee Code / Keycloak button — default outline style */
 .btn-login-option {
   background: var(--kj-white) !important;
   border: 1.5px solid var(--kj-border) !important;
@@ -450,6 +442,21 @@ body, html {
   transform: translateY(-1px) !important;
   color: var(--kj-navy) !important;
 }
+
+/* Primary Keycloak button — filled navy, prominent */
+.kj-keycloak-primary {
+  background: var(--kj-navy) !important;
+  border-color: var(--kj-navy) !important;
+  color: var(--kj-white) !important;
+  font-weight: 600 !important;
+  box-shadow: 0 4px 14px rgba(26,17,69,0.25) !important;
+}
+.kj-keycloak-primary:hover {
+  background: var(--kj-navy-mid) !important;
+  border-color: var(--kj-navy-mid) !important;
+  color: var(--kj-white) !important;
+  box-shadow: 0 6px 20px rgba(26,17,69,0.3) !important;
+}
  
 @media (max-width: 768px) {
   .for-login {
@@ -468,21 +475,62 @@ body, html {
 }
 .kj-form-title { font-size: 2.6rem !important; font-weight: 700 !important; letter-spacing: 1px !important; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif !important; } .kj-label { font-size: 0.72rem !important; font-weight: 600 !important; letter-spacing: 0.12em !important; } .btn-login:not(.btn-login-option) { font-size: 1rem !important; font-weight: 600 !important; letter-spacing: 1px !important; } .kj-tagline-title { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif !important; font-weight: 700 !important; font-size: 1.5rem !important; } .kj-tagline-sub { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif !important; }
 
-/* ── Admin collapsible ── */
-.kj-admin-btn {
-  justify-content: space-between !important;
+/* ── Star corner button ── */
+.kj-star-btn {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  background: none;
+  border: none;
+  font-size: 1.35rem;
+  color: var(--kj-border);
+  cursor: pointer;
+  line-height: 1;
+  padding: 2px 4px;
+  transition: color 0.2s;
+  z-index: 10;
+  user-select: none;
 }
-.kj-admin-btn.open {
-  border-color: var(--kj-navy) !important;
-  color: var(--kj-navy) !important;
+.kj-star-btn:hover,
+.kj-star-btn.active {
+  color: var(--kj-muted);
 }
-.kj-chevron {
-  transition: transform 0.3s ease;
-  flex-shrink: 0;
+
+/* Checkbox popup */
+.kj-admin-checkbox-popup {
+  display: none;
+  position: absolute;
+  top: 42px;
+  right: 14px;
+  background: var(--kj-white);
+  border: 1px solid var(--kj-border);
+  border-radius: 8px;
+  padding: 0.65rem 1rem;
+  box-shadow: 0 4px 16px rgba(26,17,69,0.10);
+  z-index: 20;
+  white-space: nowrap;
 }
-.kj-admin-btn.open .kj-chevron {
-  transform: rotate(180deg);
+.kj-admin-checkbox-popup.visible {
+  display: block;
 }
+.kj-admin-checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--kj-text);
+  cursor: pointer;
+  user-select: none;
+}
+.kj-admin-checkbox-label input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--kj-navy);
+  cursor: pointer;
+}
+
+/* Admin collapsible form */
 .kj-admin-section {
   max-height: 0;
   overflow: hidden;
@@ -493,6 +541,16 @@ body, html {
 }
 .kj-admin-inner {
   padding: 0.9rem 0 0.2rem;
+}
+
+/* Admin Log In button — green gradient (ID selector for specificity) */
+#kj-login-btn {
+  background: linear-gradient(135deg, #0d9488 0%, #16a34a 100%) !important;
+  box-shadow: 0 4px 14px rgba(22,163,74,0.28) !important;
+}
+#kj-login-btn:hover {
+  background: linear-gradient(135deg, #0b7a72 0%, #15803d 100%) !important;
+  box-shadow: 0 6px 20px rgba(22,163,74,0.38) !important;
 }</style>
 {% endblock %}
  
@@ -540,6 +598,18 @@ body, html {
  
     <!-- ══ RIGHT PANEL ══ -->
     <div class="kj-right-panel">
+
+      <!-- Hidden admin trigger in top-right corner -->
+      {% if not disable_user_pass_login or (ldap_settings and ldap_settings.enabled) %}
+      <button type="button" id="kj-star-btn" class="kj-star-btn" title="Admin access" aria-label="Admin access">&#x2217;</button>
+      <div id="kj-admin-checkbox-popup" class="kj-admin-checkbox-popup">
+        <label class="kj-admin-checkbox-label">
+          <input type="checkbox" id="kj-admin-checkbox">
+          <span>Login As Admin</span>
+        </label>
+      </div>
+      {% endif %}
+
       <div class="kj-form-wrap">
  
         <div class="kj-form-title">Welcome Back</div>
@@ -667,13 +737,36 @@ body, html {
       $toggle.find(".eye-hide").toggle(isPassword);
     });
 
-    /* Admin collapsible toggle */
-    var adminToggle = document.getElementById("kj-admin-toggle");
+    /* Star button → show/hide checkbox popup */
+    var starBtn = document.getElementById("kj-star-btn");
+    var adminPopup = document.getElementById("kj-admin-checkbox-popup");
+    var adminCheckbox = document.getElementById("kj-admin-checkbox");
     var adminSection = document.getElementById("kj-admin-section");
-    if (adminToggle && adminSection) {
-      adminToggle.addEventListener("click", function () {
-        this.classList.toggle("open");
-        adminSection.classList.toggle("open");
+
+    if (starBtn && adminPopup) {
+      starBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        starBtn.classList.toggle("active");
+        adminPopup.classList.toggle("visible");
+      });
+
+      /* Close popup when clicking outside */
+      document.addEventListener("click", function (e) {
+        if (!adminPopup.contains(e.target) && e.target !== starBtn) {
+          adminPopup.classList.remove("visible");
+          starBtn.classList.remove("active");
+        }
+      });
+    }
+
+    /* Checkbox → show/hide admin form */
+    if (adminCheckbox && adminSection) {
+      adminCheckbox.addEventListener("change", function () {
+        if (this.checked) {
+          adminSection.classList.add("open");
+        } else {
+          adminSection.classList.remove("open");
+        }
       });
     }
   });

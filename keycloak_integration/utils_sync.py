@@ -1,22 +1,19 @@
 import frappe
 import requests
 from frappe.utils import now_datetime
+from keycloak_integration.keycloak_integration.doctype.kji_portal_settings.kji_portal_settings import get_settings
 
-NO_PROXY        = {"http": "", "https": ""}
-KEYCLOAK_URL    = "http://10.150.48.12:8080"
-REALM           = "kalyan"
-ADMIN_USER      = "admin"
-ADMIN_PASSWORD  = "admin"
-DEFAULT_PASSWORD = "Kalyan@1234"
+NO_PROXY = {"http": "", "https": ""}
 
 
 # ── HELPERS ─────────────────────────────────────────────────
 
 def get_admin_token():
+    s = get_settings()
     resp = requests.post(
-        f"{KEYCLOAK_URL}/realms/master/protocol/openid-connect/token",
+        f"{s.keycloak_base_url}/realms/master/protocol/openid-connect/token",
         data={"grant_type": "password", "client_id": "admin-cli",
-              "username": ADMIN_USER, "password": ADMIN_PASSWORD},
+              "username": s.keycloak_admin_user, "password": s.keycloak_admin_password},
         proxies=NO_PROXY, timeout=10
     )
     data = resp.json()
@@ -27,8 +24,9 @@ def get_admin_token():
 
 
 def get_keycloak_user(token, email):
+    s = get_settings()
     resp = requests.get(
-        f"{KEYCLOAK_URL}/admin/realms/{REALM}/users",
+        f"{s.keycloak_base_url}/admin/realms/{s.keycloak_realm}/users",
         params={"email": email, "exact": "true"},
         headers={"Authorization": f"Bearer {token}"},
         proxies=NO_PROXY, timeout=10
@@ -39,8 +37,9 @@ def get_keycloak_user(token, email):
 
 def get_client_uuid(token, client_id):
     """Get Keycloak internal UUID for a client_id string."""
+    s = get_settings()
     resp = requests.get(
-        f"{KEYCLOAK_URL}/admin/realms/{REALM}/clients",
+        f"{s.keycloak_base_url}/admin/realms/{s.keycloak_realm}/clients",
         params={"clientId": client_id},
         headers={"Authorization": f"Bearer {token}"},
         proxies=NO_PROXY, timeout=10
@@ -55,6 +54,7 @@ def create_or_update_keycloak_user(token, doc):
     parts      = (doc.full_name or "").strip().split(" ", 1)
     first_name = parts[0] if parts else ""
     last_name  = parts[1] if len(parts) > 1 else ""
+    s = get_settings()
     payload = {
         "username":      doc.user_code,
         "email":         doc.email,
@@ -75,14 +75,14 @@ def create_or_update_keycloak_user(token, doc):
     if existing:
         user_id = existing["id"]
         resp = requests.put(
-            f"{KEYCLOAK_URL}/admin/realms/{REALM}/users/{user_id}",
+            f"{s.keycloak_base_url}/admin/realms/{s.keycloak_realm}/users/{user_id}",
             headers=headers, json=payload, proxies=NO_PROXY, timeout=10
         )
         action = "UPDATED"
     else:
-        payload["credentials"] = [{"type": "password", "value": DEFAULT_PASSWORD, "temporary": True}]
+        payload["credentials"] = [{"type": "password", "value": s.default_user_password, "temporary": True}]
         resp = requests.post(
-            f"{KEYCLOAK_URL}/admin/realms/{REALM}/users",
+            f"{s.keycloak_base_url}/admin/realms/{s.keycloak_realm}/users",
             headers=headers, json=payload, proxies=NO_PROXY, timeout=10
         )
         action = "CREATED"
@@ -96,23 +96,25 @@ def create_or_update_keycloak_user(token, doc):
 
 def terminate_user_sessions(token, user_id, email):
     """Terminate all active Keycloak sessions for a user."""
+    s = get_settings()
     headers = {"Authorization": f"Bearer {token}"}
     sessions = requests.get(
-        f"{KEYCLOAK_URL}/admin/realms/{REALM}/users/{user_id}/sessions",
+        f"{s.keycloak_base_url}/admin/realms/{s.keycloak_realm}/users/{user_id}/sessions",
         headers=headers, proxies=NO_PROXY, timeout=10
     ).json()
     frappe.logger().info(f"KC SYNC: Terminating {len(sessions)} sessions for {email}")
     for session in sessions:
         requests.delete(
-            f"{KEYCLOAK_URL}/admin/realms/{REALM}/sessions/{session['id']}",
+            f"{s.keycloak_base_url}/admin/realms/{s.keycloak_realm}/sessions/{session['id']}",
             headers=headers, proxies=NO_PROXY, timeout=10
         )
     frappe.logger().info(f"KC SYNC: All sessions terminated for {email}")
 
 
 def disable_keycloak_user(token, user_id, email):
+    s = get_settings()
     resp = requests.put(
-        f"{KEYCLOAK_URL}/admin/realms/{REALM}/users/{user_id}",
+        f"{s.keycloak_base_url}/admin/realms/{s.keycloak_realm}/users/{user_id}",
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
         json={"enabled": False}, proxies=NO_PROXY, timeout=10
     )
@@ -126,8 +128,9 @@ def disable_keycloak_user(token, user_id, email):
 
 def assign_realm_role(token, user_id, role_name, headers):
     """Assign a realm-level role to a user."""
+    s = get_settings()
     resp = requests.get(
-        f"{KEYCLOAK_URL}/admin/realms/{REALM}/roles/{role_name}",
+        f"{s.keycloak_base_url}/admin/realms/{s.keycloak_realm}/roles/{role_name}",
         headers=headers, proxies=NO_PROXY, timeout=10
     )
     if resp.status_code != 200:
@@ -135,7 +138,7 @@ def assign_realm_role(token, user_id, role_name, headers):
         return False
     role_obj = resp.json()
     assign = requests.post(
-        f"{KEYCLOAK_URL}/admin/realms/{REALM}/users/{user_id}/role-mappings/realm",
+        f"{s.keycloak_base_url}/admin/realms/{s.keycloak_realm}/users/{user_id}/role-mappings/realm",
         headers=headers, json=[role_obj], proxies=NO_PROXY, timeout=10
     )
     if assign.status_code in [200, 204]:
@@ -147,6 +150,7 @@ def assign_realm_role(token, user_id, role_name, headers):
 
 def assign_client_role(token, user_id, client_id, role_name, headers):
     """Assign a client-level role to a user."""
+    s = get_settings()
     # Get client UUID
     client_uuid = get_client_uuid(token, client_id)
     if not client_uuid:
@@ -155,20 +159,20 @@ def assign_client_role(token, user_id, client_id, role_name, headers):
 
     # Get client role
     resp = requests.get(
-        f"{KEYCLOAK_URL}/admin/realms/{REALM}/clients/{client_uuid}/roles/{role_name}",
+        f"{s.keycloak_base_url}/admin/realms/{s.keycloak_realm}/clients/{client_uuid}/roles/{role_name}",
         headers=headers, proxies=NO_PROXY, timeout=10
     )
     if resp.status_code != 200:
         # Role not found in client — try creating it
         create = requests.post(
-            f"{KEYCLOAK_URL}/admin/realms/{REALM}/clients/{client_uuid}/roles",
+            f"{s.keycloak_base_url}/admin/realms/{s.keycloak_realm}/clients/{client_uuid}/roles",
             headers=headers, json={"name": role_name},
             proxies=NO_PROXY, timeout=10
         )
         if create.status_code == 201:
             frappe.logger().info(f"KC SYNC: Client role created: {role_name} in {client_id}")
             resp = requests.get(
-                f"{KEYCLOAK_URL}/admin/realms/{REALM}/clients/{client_uuid}/roles/{role_name}",
+                f"{s.keycloak_base_url}/admin/realms/{s.keycloak_realm}/clients/{client_uuid}/roles/{role_name}",
                 headers=headers, proxies=NO_PROXY, timeout=10
             )
         else:
@@ -177,7 +181,7 @@ def assign_client_role(token, user_id, client_id, role_name, headers):
 
     role_obj = resp.json()
     assign = requests.post(
-        f"{KEYCLOAK_URL}/admin/realms/{REALM}/users/{user_id}/role-mappings/clients/{client_uuid}",
+        f"{s.keycloak_base_url}/admin/realms/{s.keycloak_realm}/users/{user_id}/role-mappings/clients/{client_uuid}",
         headers=headers, json=[role_obj], proxies=NO_PROXY, timeout=10
     )
     if assign.status_code in [200, 204]:
@@ -407,22 +411,18 @@ def sync_all_roles(doc: object=None, method: str=None):
 
 # ── CUBEHR INTEGRATION ─────────────────────────────────────────
 
-CUBEHR_URL      = "https://cubehr.kalyanjewellers.company/api/cubehr"
-CUBEHR_USERNAME = "kjidentityportal"
-CUBEHR_PASSWORD = "123@User"
-
-
 def get_cubehr_token():
     """Get JWT token from CubeHR API using curl subprocess."""
     import subprocess
     import json
+    s = get_settings()
     try:
         result = subprocess.run([
             "curl", "-s",
             "-X", "POST",
-            f"{CUBEHR_URL}/ExternalIntegrationDatim/Token",
+            f"{s.cubehr_base_url}/ExternalIntegrationDatim/Token",
             "-H", "Content-Type: application/json",
-            "-d", json.dumps({"data": {"username": CUBEHR_USERNAME, "password": CUBEHR_PASSWORD}})
+            "-d", json.dumps({"data": {"username": s.cubehr_username, "password": s.cubehr_password}})
         ], capture_output=True, text=True, timeout=15)
         frappe.logger().info(f"CUBEHR: Token response: {result.stdout[:200]}")
         data = json.loads(result.stdout)
@@ -439,11 +439,12 @@ def get_employee_from_cubehr(token, emp_code):
     """Get employee details from CubeHR by EmpCode using curl subprocess."""
     import subprocess
     import json
+    s = get_settings()
     try:
         result = subprocess.run([
             "curl", "-s",
             "-X", "GET",
-            f"{CUBEHR_URL}/ExternalIntegrationKjIdentityRole/EmployeeInfoById?EmpCode={emp_code}",
+            f"{s.cubehr_base_url}/ExternalIntegrationKjIdentityRole/EmployeeInfoById?EmpCode={emp_code}",
             "-H", f"Authorization: Bearer {token}"
         ], capture_output=True, text=True, timeout=15)
         frappe.logger().info(f"CUBEHR: Employee {emp_code} response: {result.stdout[:200]}")
@@ -458,13 +459,14 @@ def get_employee_from_cubehr(token, emp_code):
 
 
 def generate_email(full_name, emp_code):
+    domain = get_settings().email_domain or "kalyanjewellers.net"
     try:
         parts = full_name.strip().lower().split()
         if len(parts) >= 2:
-            return f"{parts[0]}.{parts[-1]}@kalyanjewellers.net"
-        return f"{parts[0]}@kalyanjewellers.net"
+            return f"{parts[0]}.{parts[-1]}@{domain}"
+        return f"{parts[0]}@{domain}"
     except Exception:
-        return f"emp{emp_code}@kalyanjewellers.net"
+        return f"emp{emp_code}@{domain}"
 
 
 def map_emp_status(emp_status):

@@ -1,0 +1,126 @@
+{
+ "actions": [],
+ "allow_import": 1,
+ "autoname": "field:app_name",
+ "creation": "2026-05-25 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "app_name",
+  "app_label",
+  "enabled",
+  "column_break_1",
+  "keycloak_client_id",
+  "frappe_site_url",
+  "required_roles",
+  "icon_class",
+  "section_break_appearance",
+  "logo",
+  "column_break_appearance",
+  "app_description"
+ ],
+ "fields": [
+  {
+   "fieldname": "app_name",
+   "fieldtype": "Data",
+   "label": "App Name",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "description": "Unique key, e.g. HR, Sales, Warehouse, Finance"
+  },
+  {
+   "fieldname": "app_label",
+   "fieldtype": "Data",
+   "label": "Display Label",
+   "in_list_view": 1,
+   "description": "Label shown in the portal UI"
+  },
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "keycloak_client_id",
+   "fieldtype": "Data",
+   "label": "Keycloak Client ID",
+   "reqd": 1,
+   "description": "The OAuth2 client_id registered in Keycloak, e.g. frappe-client"
+  },
+  {
+   "fieldname": "frappe_site_url",
+   "fieldtype": "Data",
+   "label": "Frappe Site URL",
+   "reqd": 1,
+   "description": "Base URL of the Frappe instance for this app, e.g. http://10.150.48.12:8001"
+  },
+  {
+   "fieldname": "required_roles",
+   "fieldtype": "Small Text",
+   "label": "Required Roles",
+   "description": "Comma-separated Keycloak roles required to access this app"
+  },
+  {
+   "fieldname": "icon_class",
+   "fieldtype": "Data",
+   "label": "Icon Class",
+   "description": "Optional CSS icon class for the portal card"
+  },
+  {
+   "fieldname": "section_break_appearance",
+   "fieldtype": "Section Break",
+   "label": "Appearance"
+  },
+  {
+   "fieldname": "logo",
+   "fieldtype": "Attach Image",
+   "label": "Logo",
+   "description": "App logo shown on the central portal card"
+  },
+  {
+   "fieldname": "column_break_appearance",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "app_description",
+   "fieldtype": "Text",
+   "label": "App Description",
+   "description": "Short description of the application shown on the central portal"
+  }
+ ],
+ "links": [],
+ "modified": "2026-05-25 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Keycloak Integration",
+ "name": "KJI Portal Application",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Guest"
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}

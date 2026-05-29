@@ -1,6 +1,7 @@
 import frappe
 import requests
 from frappe.utils.password import get_decrypted_password
+from keycloak_integration.keycloak_integration.doctype.kji_portal_settings.kji_portal_settings import get_settings
 
 NO_PROXY = {"http": "", "https": ""}
 
@@ -437,11 +438,12 @@ def assign_keycloak_roles_on_login():
 
 
 def logout_from_keycloak():
+    s = get_settings()
     frappe.local.response["type"]     = "redirect"
     frappe.local.response["location"] = (
-        "http://10.150.48.12:8080/realms/kalyan/protocol/openid-connect/logout"
+        f"{s.keycloak_base_url}/realms/{s.keycloak_realm}/protocol/openid-connect/logout"
         "?client_id=frappe-client"
-        "&post_logout_redirect_uri=http://10.150.48.12:8001/login"
+        f"&post_logout_redirect_uri={s.frappe_login_url}"
     )
 
 @frappe.whitelist(allow_guest=True)
@@ -459,8 +461,8 @@ def sso_logout():
     try:
         # Get redirect URL from request params or use default
         redirect_to = frappe.request.args.get(
-            "redirect_to", 
-            "https://10.150.48.12:5173"
+            "redirect_to",
+            get_settings().portal_url
         )
 
         # Get id_token_hint from session if available (better logout)
@@ -477,8 +479,9 @@ def sso_logout():
             frappe.logger().warning(f"SSO LOGOUT: Frappe session clear error: {str(e)}")
 
         # Build Keycloak logout URL
+        s = get_settings()
         keycloak_logout_url = (
-            "http://10.150.48.12:8080/realms/kalyan/protocol/openid-connect/logout"
+            f"{s.keycloak_base_url}/realms/{s.keycloak_realm}/protocol/openid-connect/logout"
             f"?client_id=frappe-client"
             f"&post_logout_redirect_uri={redirect_to}"
         )
@@ -491,7 +494,7 @@ def sso_logout():
         frappe.logger().error(f"SSO LOGOUT: Error: {str(e)}")
         # Fallback redirect to React portal
         frappe.local.response["type"] = "redirect"
-        frappe.local.response["location"] = "https://10.150.48.12:5173"
+        frappe.local.response["location"] = get_settings().portal_url
 
 @frappe.whitelist(allow_guest=True)
 def keycloak_backchannel_logout():
@@ -540,31 +543,33 @@ def keycloak_backchannel_logout():
 def on_frappe_logout():
     """Called on Frappe logout - redirects to Keycloak login page."""
     try:
+        s = get_settings()
         frappe.logger().info(f"FRAPPE LOGOUT: Redirecting to Keycloak login")
         frappe.local.response["type"] = "redirect"
         frappe.local.response["location"] = (
-            "http://10.150.48.12:8080/realms/kalyan/protocol/openid-connect/logout"
+            f"{s.keycloak_base_url}/realms/{s.keycloak_realm}/protocol/openid-connect/logout"
             "?client_id=frappe-client"
-            "&post_logout_redirect_uri=http://10.150.48.12:8001/login"
+            f"&post_logout_redirect_uri={s.frappe_login_url}"
         )
     except Exception as e:
         frappe.logger().error(f"FRAPPE LOGOUT: Error: {str(e)}")
 
 
 def on_logout():
+    s = get_settings()
     frappe.local.response["redirect_to"] = (
-        "http://10.150.48.12:8080/realms/kalyan/protocol/openid-connect/logout"
+        f"{s.keycloak_base_url}/realms/{s.keycloak_realm}/protocol/openid-connect/logout"
         "?client_id=frappe-client"
-        "&post_logout_redirect_uri=https://10.150.48.12:5173/applications?no_access=1"
+        f"&post_logout_redirect_uri={s.portal_url}/applications?no_access=1"
     )
 
 
 @frappe.whitelist()
-@frappe.whitelist()
 def custom_logout():
+    s = get_settings()
     frappe.local.login_manager.logout()
     return {
-        "redirect_url": "https://10.150.48.12:5173/applications?no_access=1"
+        "redirect_url": f"{s.portal_url}/applications?no_access=1"
     }
 
 
@@ -867,3 +872,74 @@ def get_central_portal_users(search: str = None, status: str = None, user_type: 
             "status": "error",
             "message": str(e)
         }
+
+
+@frappe.whitelist(allow_guest=True)
+def get_portal_applications():
+    """
+    Return all enabled portal applications with dynamically-built Keycloak auth URLs.
+
+    The React portal calls this once on load instead of reading from .env vars.
+    Response shape:
+        {
+          "status": "success",
+          "apps": [
+            {
+              "app_name": "HR",
+              "app_label": "HR Portal",
+              "keycloak_client_id": "frappe-client",
+              "frappe_site_url": "http://10.150.48.12:8001",
+              "auth_url": "<full Keycloak OAuth2 authorize URL>",
+              "required_roles": ["frappe_user", "hr_portal_user"],
+              "icon_class": "",
+              "logo": "/files/hr_logo.png",
+              "app_description": "Manage HR operations"
+            },
+            ...
+          ]
+        }
+    """
+    try:
+        s = get_settings()
+        base = f"{s.keycloak_base_url}/realms/{s.keycloak_realm}/protocol/openid-connect/auth"
+
+        apps = frappe.get_all(
+            "KJI Portal Application",
+            filters={"enabled": 1},
+            fields=["app_name", "app_label", "keycloak_client_id",
+                    "frappe_site_url", "required_roles", "icon_class",
+                    "logo", "app_description"],
+            order_by="creation asc",
+        )
+
+        result = []
+        for app in apps:
+            redirect_uri = (
+                f"{app.frappe_site_url}/api/method"
+                "/frappe.integrations.oauth2_logins.login_via_keycloak"
+            )
+            from urllib.parse import urlencode
+            auth_url = base + "?" + urlencode({
+                "response_type": "code",
+                "scope": "openid email profile",
+                "client_id": app.keycloak_client_id,
+                "redirect_uri": redirect_uri,
+            })
+            roles = [r.strip() for r in (app.required_roles or "").split(",") if r.strip()]
+            result.append({
+                "app_name":          app.app_name,
+                "app_label":         app.app_label or app.app_name,
+                "keycloak_client_id": app.keycloak_client_id,
+                "frappe_site_url":   app.frappe_site_url,
+                "auth_url":          auth_url,
+                "required_roles":    roles,
+                "icon_class":        app.icon_class or "",
+                "logo":              app.logo or "",
+                "app_description":   app.app_description or "",
+            })
+
+        return {"status": "success", "apps": result}
+
+    except Exception as e:
+        frappe.logger().error(f"GET_PORTAL_APPLICATIONS: {str(e)}")
+        return {"status": "error", "message": str(e)}

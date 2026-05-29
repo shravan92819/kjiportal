@@ -1,0 +1,135 @@
+{
+ "actions": [],
+ "creation": "2026-05-25 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "keycloak_settings_section",
+  "keycloak_base_url",
+  "keycloak_realm",
+  "keycloak_admin_user",
+  "keycloak_admin_password",
+  "default_user_password",
+  "portal_urls_section",
+  "portal_url",
+  "frappe_login_url",
+  "cubehr_section",
+  "cubehr_base_url",
+  "cubehr_username",
+  "cubehr_password",
+  "email_section",
+  "email_domain"
+ ],
+ "fields": [
+  {
+   "fieldname": "keycloak_settings_section",
+   "fieldtype": "Section Break",
+   "label": "Keycloak Settings"
+  },
+  {
+   "fieldname": "keycloak_base_url",
+   "fieldtype": "Data",
+   "label": "Keycloak Base URL",
+   "reqd": 1,
+   "description": "e.g. http://10.150.48.12:8080"
+  },
+  {
+   "fieldname": "keycloak_realm",
+   "fieldtype": "Data",
+   "label": "Keycloak Realm",
+   "reqd": 1,
+   "description": "e.g. kalyan"
+  },
+  {
+   "fieldname": "keycloak_admin_user",
+   "fieldtype": "Data",
+   "label": "Keycloak Admin User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "keycloak_admin_password",
+   "fieldtype": "Password",
+   "label": "Keycloak Admin Password",
+   "reqd": 1
+  },
+  {
+   "fieldname": "default_user_password",
+   "fieldtype": "Password",
+   "label": "Default User Password",
+   "description": "Temporary password assigned to newly created users"
+  },
+  {
+   "fieldname": "portal_urls_section",
+   "fieldtype": "Section Break",
+   "label": "Portal URLs"
+  },
+  {
+   "fieldname": "portal_url",
+   "fieldtype": "Data",
+   "label": "Portal URL",
+   "reqd": 1,
+   "description": "React portal base URL, e.g. https://10.150.48.12:5173"
+  },
+  {
+   "fieldname": "frappe_login_url",
+   "fieldtype": "Data",
+   "label": "Frappe Login URL",
+   "reqd": 1,
+   "description": "Frappe login redirect URL, e.g. http://10.150.48.12:8001/login"
+  },
+  {
+   "fieldname": "cubehr_section",
+   "fieldtype": "Section Break",
+   "label": "CubeHR Integration"
+  },
+  {
+   "fieldname": "cubehr_base_url",
+   "fieldtype": "Data",
+   "label": "CubeHR Base URL",
+   "description": "e.g. https://cubehr.kalyanjewellers.company/api/cubehr"
+  },
+  {
+   "fieldname": "cubehr_username",
+   "fieldtype": "Data",
+   "label": "CubeHR Username"
+  },
+  {
+   "fieldname": "cubehr_password",
+   "fieldtype": "Password",
+   "label": "CubeHR Password"
+  },
+  {
+   "fieldname": "email_section",
+   "fieldtype": "Section Break",
+   "label": "Email Settings"
+  },
+  {
+   "fieldname": "email_domain",
+   "fieldtype": "Data",
+   "label": "Email Domain",
+   "description": "Domain used for auto-generated emails, e.g. kalyanjewellers.net"
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-05-25 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Keycloak Integration",
+ "name": "KJI Portal Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 0,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}
